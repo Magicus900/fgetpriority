@@ -18,7 +18,8 @@ jobs:
           make -C kernel_src $FLAGS rmx3834_defconfig
           ./kernel_src/scripts/config --file kernel_src/.config -d DEBUG_INFO -d GENDWARFKSYMS -d CONFIG_MODVERSIONS -d CONFIG_LTO_CLANG -d CONFIG_THINLTO
           make -C kernel_src $FLAGS olddefconfig modules_prepare
-          make -C $(pwd)/kernel_src M=$(pwd)/kernel $FLAGS KCFLAGS="-Wno-error" modules
+          sed -i 's/obj-\$(CONFIG_[A-Z0-9_]*)/obj-m/g' kernel/Makefile kernel/Kbuild 2>/dev/null || true
+          make -C $(pwd)/kernel_src M=$(pwd)/kernel $FLAGS CONFIG_FGETPRIORITY=m KCFLAGS="-Wno-error" modules
           mkdir -p module/ko
           cp kernel/fgetpriority.ko module/ko/fgetpriority.ko
           cd module && zip -r9 ../fgetpriority-rmx3834.zip ./*
