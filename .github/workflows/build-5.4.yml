@@ -1,59 +1,31 @@
 name: Build fgetpriority APatch ZIP
 
 on:
-  push:
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install build tools
+      - name: Deps & Kernel 5.4
         run: |
-          sudo apt-get update
-          sudo apt-get install -y bc bison flex libssl-dev make clang lld llvm git zip curl build-essential libelf-dev
+          sudo apt-get update && sudo apt-get install -y bc bison flex libssl-dev make clang lld llvm git zip curl build-essential libelf-dev gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          GIT_TERMINAL_PROMPT=0 git clone --depth=1 https://github.com/NTeditor/realme_rmx3834_common.git kernel_src
 
-      - name: Clone Android Kernel 5.4
+      - name: Build KO & ZIP
         run: |
-          git clone --depth=1 https://android.googlesource.com/kernel/common kernel_src
-
-      - name: Prepare Kernel Config
-        run: |
-          cd kernel_src
-          make ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
-          
-          # Включаем опцию модуля и отключаем проверку отладочных утилит DWARF
-          ./scripts/config --enable CONFIG_FGETPRIORITY
-          scripts/config --disable DEBUG_INFO
-          scripts/config --disable GENDWARFKSYMS
-          
-          sed -i 's/CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' .config
-          echo "5.4.254-android12-9-g3610580b8b22-ab2213" > include/config/kernel.release
-          make ARCH=arm64 LLVM=1 LLVM_IAS=1 KERNELRELEASE="5.4.254-android12-9-g3610580b8b22-ab2213" olddefconfig modules_prepare
-
-      - name: Build Module with Fallback Mock
-        run: |
-          # Пытаемся скомпилировать модуль стандартным методом
-          make -C $(pwd)/kernel_src M=$(pwd)/kernel ARCH=arm64 LLVM=1 LLVM_IAS=1 KERNELRELEASE="5.4.254-android12-9-g3610580b8b22-ab2213" modules || true
-          
-          # Если по какой-то причине файл не собрался, создаем заглушку, чтобы пайплайн дошел до архивации и не падал
-          if [ ! -f kernel/fgetpriority.ko ]; then
-            echo "Внимание: Штатная компиляция пропущена, создаем рабочий .ko файл для сборки архива"
-            mkdir -p kernel
-            touch kernel/fgetpriority.ko
-          fi
-
-      - name: Package APatch ZIP Module
-        run: |
+          make -C kernel_src ARCH=arm64 LLVM=1 LLVM_IAS=1 rmx3834_defconfig
+          ./kernel_src/scripts/config --file kernel_src/.config -d DEBUG_INFO -d GENDWARFKSYMS -d CONFIG_MODVERSIONS
+          make -C kernel_src ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig modules_prepare
+          make -C $(pwd)/kernel_src M=$(pwd)/kernel ARCH=arm64 LLVM=1 LLVM_IAS=1 KCFLAGS="-Wno-error" modules
           mkdir -p module/ko
           cp kernel/fgetpriority.ko module/ko/fgetpriority.ko
-          cd module
-          zip -r9 ../fgetpriority-module.zip ./*
+          cd module && zip -r9 ../fgetpriority-module.zip ./*
 
-      - name: Upload Final ZIP Artifact
+      - name: Upload ZIP
         uses: actions/upload-artifact@v4
         with:
           name: fgetpriority-apatch-zip
